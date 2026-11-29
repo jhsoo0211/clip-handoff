@@ -9,12 +9,13 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $results = New-Object System.Collections.ArrayList
 function Check([string]$name, [scriptblock]$body, [switch]$Soft) {
   try {
-    $msg = & $body
-    [void]$results.Add([pscustomobject]@{ Name = $name; Ok = $true; Soft = [bool]$Soft; Msg = ($msg | Out-String).Trim() })
+    $msg = ((& $body) | Out-String).Trim() -replace '[\x00-\x1f]+', ' '
+    [void]$results.Add([pscustomobject]@{ Name = $name; Ok = $true; Soft = [bool]$Soft; Msg = $msg })
     Write-Host "PASS  $name  $msg"
   } catch {
-    [void]$results.Add([pscustomobject]@{ Name = $name; Ok = $false; Soft = [bool]$Soft; Msg = $_.Exception.Message })
-    Write-Host ("{0}  {1}  — {2}" -f $(if ($Soft) { 'WARN' } else { 'FAIL' }), $name, $_.Exception.Message)
+    $em = $_.Exception.Message -replace '[\x00-\x1f]+', ' '
+    [void]$results.Add([pscustomobject]@{ Name = $name; Ok = $false; Soft = [bool]$Soft; Msg = $em })
+    Write-Host ("{0}  {1}  — {2}" -f $(if ($Soft) { 'WARN' } else { 'FAIL' }), $name, $em)
   }
 }
 function Wait-Until([scriptblock]$cond, [int]$sec = 20) {
@@ -61,7 +62,7 @@ Check '스크립트 문법 (Windows PowerShell 5.1)' {
     if (-not ($b.Length -gt 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF)) { $bad += "$($f.Name): UTF-8 BOM 없음" }
   }
   if ($bad) { throw ($bad -join ' / ') }
-  "$n개 파일 (app.js 안의 clip.ps1·watch.ps1 포함)"
+  "${n}개 파일 (app.js 안의 clip.ps1·watch.ps1 포함)"
 }
 
 # ---- 2) 클립보드: 앱이 쓰는 그대로
@@ -188,7 +189,7 @@ Check '서버를 끄면 단축키 듣기도 끝남' {
   $n | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
   $gone = Wait-Until { -not @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like '*hotkey.ps1*' }).Count } 10
   if (-not $gone) { throw 'hotkey.ps1이 남아서 단축키를 붙잡고 있어요' }
-  "단축키 창 $before개 → 0"
+  "단축키 창 ${before}개 → 0"
 }
 
 # ---- 4) 제거
@@ -196,7 +197,7 @@ Check '제거 (uninstall.ps1)' {
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'windows\uninstall.ps1') | Out-Null
   if ((Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').ClipHandoff) { throw '자동 실행이 남았어요' }
   if (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) '클립보드 건네기.lnk')) { throw '바로 가기가 남았어요' }
-  $gone = Wait-Until { -not (Invoke-RestMethod "$base/api/ping" -TimeoutSec 1 -ErrorAction SilentlyContinue) } 10
+  $gone = Wait-Until { try { Invoke-RestMethod "$base/api/ping" -TimeoutSec 1 | Out-Null; $false } catch { $true } } 10
   if (-not $gone) { throw '서버가 남았어요' }
   '깨끗해요'
 }
