@@ -121,7 +121,7 @@ function deskHotkey(b, cid) {
   const old = hotkeys.get(accel); if (old) { try { old.cp.kill(); } catch {} hotkeys.delete(accel); }
   if (!IS_WIN) return Promise.resolve({ ok: TEST });
   return new Promise(res => {
-    const cp = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'windows', 'hotkey.ps1'), '-Hotkey', accel], { windowsHide: true });
+    const cp = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'windows', 'hotkey.ps1'), '-Hotkey', accel, '-ParentPid', String(process.pid)], { windowsHide: true });
     let done = false, buf = '';
     const finish = ok => { if (!done) { done = true; res({ ok }); } };
     cp.stdout.setEncoding('utf8');
