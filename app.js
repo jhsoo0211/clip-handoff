@@ -1410,6 +1410,23 @@ function GuideKit(cfg) {
 .gd-tip b{color:var(--ink);font-weight:500}
 .gd-next{display:flex;justify-content:space-between;gap:8px;margin-top:32px;padding-top:16px;border-top:1px solid var(--line)}
 .gd-next button{height:40px;padding:0 14px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);color:var(--ink);font:14px var(--sans);cursor:pointer}
+.gd-vid{margin:12px 0 10px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#111}
+.gd-vid>button{position:relative;display:block;width:100%;padding:0;border:0;background:#111;cursor:pointer}
+.gd-vid img,.gd-vid video{display:block;width:100%;height:auto}
+.gd-vid .pl{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:8px;padding:10px 18px;border-radius:99px;background:rgba(0,0,0,.74);color:#fff;font:500 14px/1 var(--sans);white-space:nowrap}
+.gd-vid .pl svg{width:16px;height:16px}
+.gd-vid>button:hover .pl{background:${A}}
+.gd-vid figcaption{padding:10px 14px;background:var(--raised);border-top:1px solid var(--line);font-size:13px;color:var(--ink2)}
+.gd-vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin:12px 0}
+.gd-vcard{display:grid;gap:8px;padding:0 0 10px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface);color:var(--ink);font:500 14px/1.35 var(--sans);text-align:left;cursor:pointer}
+.gd-vcard:hover{border-color:${A}}
+.gd-vcard img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;background:#111}
+.gd-vcard span{padding:0 12px}
+.gd-vcard small{display:block;margin-top:2px;color:var(--ink3);font:400 12px var(--sans)}
+.gd-vmodal{position:fixed;inset:0;z-index:960;display:grid;place-items:center;align-content:center;gap:10px;padding:16px;background:rgba(0,0,0,.84)}
+.gd-vmodal video{display:block;max-width:min(1280px,100%);max-height:calc(100vh - 96px);border-radius:10px;background:#000}
+.gd-vmodal .t{color:#fff;font:500 15px var(--sans);text-align:center}
+.gd-vmodal .t small{display:block;opacity:.7;font-size:13px;margin-top:2px}
 .gd-zoom{position:fixed;inset:0;z-index:950;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.8);cursor:zoom-out}
 .gd-zoom img{max-width:100%;max-height:100%;border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
 .gd-hole{position:fixed;z-index:1000;border-radius:10px;box-shadow:0 0 0 9999px rgba(12,12,12,.55);outline:2px solid ${A};outline-offset:2px;pointer-events:none;transition:left .2s,top .2s,width .2s,height .2s}
@@ -1460,6 +1477,8 @@ function GuideKit(cfg) {
       if (b.h) h += `<h4 class="gd-h4">${e(b.h)}</h4>`;
       if (b.steps) h += `<ol class="gd-steps">${b.steps.map(x => `<li>${x}</li>`).join('')}</ol>`;
       if (b.img) { const dm = (cfg.dims || {})[b.img] || [b.w || 1280, b.hgt || 800]; h += `<figure class="gd-fig"${dm[1] > dm[0] ? ` style="max-width:${Math.min(420, Math.max(320, dm[0]))}px"` : dm[0] < 700 ? ` style="max-width:${Math.max(320, dm[0])}px"` : ''}><img src="${e(cfg.base + b.img)}" alt="${e(b.alt || b.h || s.title)}" loading="lazy" width="${dm[0]}" height="${dm[1]}">${b.legend || b.cap ? `<figcaption>${b.cap ? `<p style="margin:0 0 ${b.legend ? 8 : 0}px">${b.cap}</p>` : ''}${b.legend ? `<ol class="gd-legend">${b.legend.map((x, n) => `<li><span class="b">${n + 1}</span><span>${x}</span></li>`).join('')}</ol>` : ''}</figcaption>` : ''}</figure>`; }
+      if (b.video) { const v = (cfg.videos || {})[b.video] || {}; h += `<figure class="gd-vid"><button type="button" data-vplay="${e(b.video)}" aria-label="${e((v.label || '') + ' 동작 영상 보기')}"><img src="${e(cfg.base + 'v_' + b.video + '.jpg')}" alt="" loading="lazy"><span class="pl">${PLAY}동작 영상 보기${v.dur ? ` · ${v.dur}초` : ''}</span></button>${b.cap || v.cap ? `<figcaption>${b.cap || v.cap}</figcaption>` : ''}</figure>`; }
+      if (b.vgrid) h += `<div class="gd-vgrid">${b.vgrid.map(id => { const v = (cfg.videos || {})[id] || {}; return `<button type="button" class="gd-vcard" data-vmodal="${e(id)}"><img src="${e(cfg.base + 'v_' + id + '.jpg')}" alt="" loading="lazy"><span>${e(v.label || id)}<small>${e(v.sub || '')}${v.dur ? ` · ${v.dur}초` : ''}</small></span></button>`; }).join('')}</div>`;
       if (b.tip) h += `<p class="gd-tip">${b.tip}</p>`;
       if (b.raw) h += b.raw;
     }
@@ -1482,11 +1501,14 @@ function GuideKit(cfg) {
     if (t.closest('[data-gd=close]')) return close();
     const sb = t.closest('[data-sec]'); if (sb) { cur = sb.dataset.sec; renderNav(); renderSec(); return; }
     const tb = t.closest('[data-tour]'); if (tb) { close(); setTimeout(() => startTour(tb.dataset.tour), 260); return; }
+    const vp = t.closest('[data-vplay]'); if (vp) { const id = vp.dataset.vplay, img = vp.querySelector('img'); const vd = document.createElement('video'); vd.src = cfg.base + 'v_' + id + '.mp4'; vd.poster = img ? img.src : ''; vd.autoplay = true; vd.muted = true; vd.loop = true; vd.controls = true; vd.playsInline = true; vd.setAttribute('playsinline', ''); vp.replaceWith(vd); vd.play().catch(() => {}); return; }
+    const vm = t.closest('[data-vmodal]'); if (vm) { const id = vm.dataset.vmodal, v = (cfg.videos || {})[id] || {}; const z = document.createElement('div'); z.className = 'gd-vmodal'; z.setAttribute('role', 'dialog'); z.setAttribute('aria-label', (v.label || '') + ' 동작 영상'); z.innerHTML = `<video src="${e(cfg.base + 'v_' + id + '.mp4')}" poster="${e(cfg.base + 'v_' + id + '.jpg')}" autoplay muted loop controls playsinline></video><div class="t">${e(v.label || '')}${v.sec ? `<small>설명은 ‘${e(v.secTitle || '')}’ 장에 있어요 · 바깥을 누르면 닫혀요</small>` : '<small>바깥을 누르면 닫혀요</small>'}</div>`; z.addEventListener('click', ev2 => { if (ev2.target === z) z.remove(); }); document.body.appendChild(z); const vv = z.querySelector('video'); vv.play().catch(() => {}); return; }
     const im = t.closest('.gd-fig img'); if (im) { const z = document.createElement('div'); z.className = 'gd-zoom'; z.innerHTML = `<img src="${e(im.getAttribute('src'))}" alt="">`; z.onclick = () => z.remove(); document.body.appendChild(z); return; }
     const act = t.closest('[data-gd-act]'); if (act && cfg.actions && cfg.actions[act.dataset.gdAct]) cfg.actions[act.dataset.gdAct](act);
   });
   document.addEventListener('keydown', ev => {
     if (ev.key !== 'Escape') return;
+    const vz = document.querySelector('.gd-vmodal'); if (vz) { vz.remove(); ev.stopImmediatePropagation(); return; }
     const z = document.querySelector('.gd-zoom'); if (z) { z.remove(); ev.stopImmediatePropagation(); return; }
     if (T) { ev.stopImmediatePropagation(); endTour(); return; }
     if (sheet.classList.contains('on')) { ev.stopImmediatePropagation(); close(); }
@@ -1576,6 +1598,7 @@ const CLIP_SECTIONS = () => [
       { h: '한눈에 보기', img: 'c01_ipad.jpg', legend: ['<b>연결 상태</b>와 이 기기 이름. 파란 점이면 연결된 거예요', '<b>받은 것</b>: 다른 기기에서 보낸 것이 크게 떠요', '<b>붙여넣기 칸</b>: 여기에 붙여넣으면 바로 보내져요. 직접 써서 보낼 수도 있어요', '<b>클립보드 보내기</b>', '<b>사진·파일</b> 고르기', '<b>기록 없이 보내기</b>: 받은 기기가 꺼내면 바로 지워져요', '<b>기록</b>: 주고받은 것 목록', '<b>설정</b>'] },
       { tip: '연결된 기기끼리만 주고받아요. 링크를 다른 사람에게 보내도 내 기록은 보이지 않아요.' },
     ] },
+  { id: 'videos', group: '시작', title: '동작 영상 모음', lead: '보고 싶은 기능을 누르면 영상이 떠요. 각 장 맨 위에도 같은 영상이 있어요.', blocks: [{ vgrid: ['pc-to-ipad', 'ipad-to-pc', 'files', 'qr-pair'] }] },
   { id: 'pc', group: '시작', title: 'PC 준비 (윈도우)', lead: 'PC 앱으로 설치하면 단축키 한 번으로 보내고, 받은 것은 저절로 클립보드에 들어가요.',
     tours: [{ id: 'pc', label: '화면에서 따라 해보기' }],
     html: S.installState === 'available' ? '<button type="button" class="gd-try" data-gd-act="install">PC 앱으로 설치</button>' : S.app ? '<p class="gd-tip"><b>지금 PC 앱으로 열려 있어요.</b> 아래 3번부터 보세요.</p>' : '',
@@ -1589,6 +1612,7 @@ const CLIP_SECTIONS = () => [
   { id: 'qr', group: '시작', title: 'QR로 아이패드 연결', lead: 'PC 화면의 [아이패드 연결]을 누르고, 아이패드 카메라로 QR을 찍으면 끝이에요.',
     tours: [{ id: 'pair', label: '화면에서 따라 해보기' }],
     blocks: [
+      { video: 'qr-pair' },
       { img: 'c13_pairbtn.jpg', legend: ['PC 화면 위쪽의 <b>아이패드 연결</b> (아이패드에서는 안 보여요)'] },
       { steps: ['PC에서 <b>아이패드 연결</b>을 눌러요', '아이패드 <b>카메라</b> 앱을 열고 QR에 비춰요', '뜨는 노란 링크를 눌러 사파리로 열어요', '공유 → <b>홈 화면에 추가</b>를 해 두면 다음부터 앱처럼 열려요'] },
       { img: 'c14_pair_local.jpg', legend: ['아이패드 카메라로 찍을 <b>QR</b>', 'QR을 못 찍을 때 직접 칠 <b>주소</b>', '로컬 설치판은 QR을 <b>10분</b> 동안 쓸 수 있어요', '<b>새 QR</b>'], cap: '로컬 설치판의 연결 화면이에요. claude.ai 링크판은 앱 링크가 QR에 담겨 있고, 같은 계정으로 로그인돼 있으면 바로 붙어요.' },
@@ -1609,6 +1633,7 @@ const CLIP_SECTIONS = () => [
   { id: 'p2i', group: '쓰는 법', title: 'PC → 아이패드', lead: 'PC에서 복사하고 단축키를 누르면 아이패드에 떠요.',
     tours: [{ id: 'receive', label: '받는 화면 따라 해보기' }],
     blocks: [
+      { video: 'pc-to-ipad' },
       { steps: [`PC에서 글·그림·파일을 ${GK('Ctrl+C')}로 복사해요`, `${GK('Alt+Shift+C')}를 눌러요. ‘아이패드로 보냈어요’ 알림이 떠요`, '아이패드 화면 맨 위 <b>받은 것</b>에 크게 떠요', '<b>복사</b>를 한 번 누르면 아이패드 클립보드에 들어가요. 원하는 앱에서 붙여넣기 해요'] },
       { img: 'c05_receive_text.jpg', legend: ['<b>보낸 기기 → 받는 기기</b>, 시간, 글자 수', '<b>복사</b>', '<b>텍스트 파일로</b> 저장'] },
       { img: 'c06_receive_img.jpg', legend: ['그림 <b>복사</b>: 메모·카톡 등에 붙여넣기 해요', '<b>저장</b>: 사진이나 파일 앱에 저장해요'] },
@@ -1617,6 +1642,7 @@ const CLIP_SECTIONS = () => [
   { id: 'i2p', group: '쓰는 법', title: '아이패드 → PC', lead: '아이패드에서 복사하고 보내면 PC 클립보드에 저절로 들어가요.',
     tours: [{ id: 'send', label: '보내기 따라 해보기' }],
     blocks: [
+      { video: 'ipad-to-pc' },
       { steps: ['아이패드에서 글이나 사진을 복사해요', '클립보드 건네기에서 <b>클립보드 보내기</b>를 눌러요', 'iOS가 띄우는 <b>붙여넣기</b> 단추를 눌러요. 바로 보내져요', `PC에는 ‘받은 글을 클립보드에 넣었어요’ 알림이 떠요. ${GK('Ctrl+V')}로 붙여넣으면 끝이에요`] },
       { h: '다른 방법', steps: ['붙여넣기 칸을 <b>길게 눌러</b> 붙여넣기를 눌러도 바로 보내져요', '키보드가 있으면 칸을 누르고 ⌘V', '칸에 직접 써서 <b>보내기</b>를 눌러도 돼요'] },
       { img: 'c07_pc_got.jpg', legend: ['PC에서 받은 것: <b>클립보드에 넣었어요 · Ctrl+V</b>가 보이면 바로 붙여넣으면 돼요'] },
@@ -1624,6 +1650,7 @@ const CLIP_SECTIONS = () => [
     ] },
   { id: 'files', group: '쓰는 법', title: '사진·파일 보내기', lead: '사진, 문서, 폴더까지 보낼 수 있어요. 기본 500MB까지, 설정에서 2GB까지 늘릴 수 있어요.',
     blocks: [
+      { video: 'files' },
       { steps: ['아이패드: <b>사진·파일</b>을 눌러 사진 보관함이나 파일 앱에서 골라요', `PC: 탐색기에서 파일·폴더를 ${GK('Ctrl+C')}로 복사하고 ${GK('Alt+Shift+C')}. 폴더는 zip으로 묶어서 가요`, 'PC 화면에 파일을 끌어다 놓아도 돼요', '큰 파일은 나눠서 올라가고, 진행 막대가 보여요. 멈추기를 누르면 취소돼요'] },
       { img: 'c08_sending.jpg', legend: ['<b>보내는 중</b>: 파일 이름과 진행', '<b>멈추기</b>'] },
       { img: 'c09_files.jpg', legend: ['파일마다 <b>저장</b>', '여러 개를 <b>zip으로 모두 저장</b>'] },
@@ -1689,7 +1716,7 @@ const CLIP_TOURS = {
   ],
 };
 const GUIDE = GuideKit({
-  title: '클립보드 건네기 사용법', accent: '#2d4fc4', base: 'guide/', dims: GUIDE_DIMS,
+  title: '클립보드 건네기 사용법', accent: '#2d4fc4', base: 'guide/', videos: {"pc-to-ipad": {"label": "PC → 아이패드", "sub": "복사하고 단축키 한 번", "dur": 11, "sec": "p2i", "secTitle": "PC → 아이패드"}, "ipad-to-pc": {"label": "아이패드 → PC", "sub": "붙여넣으면 PC 클립보드에", "dur": 10, "sec": "i2p", "secTitle": "아이패드 → PC"}, "files": {"label": "큰 파일 보내기", "sub": "조각 전송·여러 파일", "dur": 21, "sec": "files", "secTitle": "사진·파일 보내기"}, "qr-pair": {"label": "QR로 연결", "sub": "카메라로 찍으면 끝", "dur": 10, "sec": "qr", "secTitle": "QR로 아이패드 연결"}}, dims: GUIDE_DIMS,
   sections: CLIP_SECTIONS, tours: CLIP_TOURS,
   actions: { install: () => installApp() },
 });
