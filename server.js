@@ -172,10 +172,13 @@ const server = http.createServer(async (req, res) => {
   try {
     const host = (req.headers.host || '').toLowerCase();
     const u = new URL(req.url, `http://${host || '127.0.0.1'}`);
-    const p = decodeURIComponent(u.pathname);
+    let p; try { p = decodeURIComponent(u.pathname); } catch { return send(res, 400, { error: 'bad path' }); }
     const loop = isLoop(req);
     const hostOk = loop ? (host === `127.0.0.1:${PORT}` || host === `localhost:${PORT}`) : /^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(host);
     if (!hostOk) return send(res, 403, page('접근할 수 없어요', 'IP 주소로 열어 주세요.'), 'text/html; charset=utf-8');
+    // 다른 사이트가 이 PC(또는 아이패드)의 브라우저를 통해 몰래 글을 넣거나 지우지 못하게 (CSRF)
+    const sfs = req.headers['sec-fetch-site'], origin = req.headers.origin;
+    if ((p.startsWith('/api/') || p.startsWith('/_blob/')) && p !== '/api/ping' && ((sfs && sfs !== 'same-origin' && sfs !== 'none') || (origin && origin !== `http://${host}`))) return send(res, 403, { error: 'cross-site' });
     // 누구인지: 이 PC 창 / 연결한 기기 / 모르는 기기
     let dev = loop ? 'owner' : cookieOf(req, 'ch');
     const viaUrl = /^[0-9a-f]{48}$/.test(u.searchParams.get('d') || '') ? u.searchParams.get('d') : null;

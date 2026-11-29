@@ -1470,6 +1470,13 @@ function GuideKit(cfg) {
 .gd-vmodal video{display:block;max-width:min(1280px,100%);max-height:calc(100vh - 96px);border-radius:10px;background:#000}
 .gd-vmodal .t{color:#fff;font:500 15px var(--sans);text-align:center}
 .gd-vmodal .t small{display:block;opacity:.7;font-size:13px;margin-top:2px}
+.gd-vmodal .gd-vx{position:absolute;top:12px;right:12px;display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;cursor:pointer}
+.gd-vmodal .gd-vx:hover,.gd-vmodal .gd-vx:focus-visible{background:rgba(255,255,255,.26);outline:none}
+.gd-vmodal .gd-vx svg{width:20px;height:20px}
+.gd-vmodal .gd-vgo{padding:0;border:0;background:none;color:#fff;font:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.gd-vcard{position:relative}
+.gd-vcard .pi{position:absolute;top:10px;left:10px;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;pointer-events:none}
+.gd-vcard .pi svg{width:14px;height:14px;margin-left:2px}
 .gd-zoom{position:fixed;inset:0;z-index:950;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.8);cursor:zoom-out}
 .gd-zoom img{max-width:100%;max-height:100%;border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
 .gd-hole{position:fixed;z-index:1000;border-radius:10px;box-shadow:0 0 0 9999px rgba(12,12,12,.55);outline:2px solid ${A};outline-offset:2px;pointer-events:none;transition:left .2s,top .2s,width .2s,height .2s}
@@ -1497,6 +1504,7 @@ function GuideKit(cfg) {
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
   const PLAY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 15 21 21M10 4l1.5 4L15 9.5 11.5 11 10 15 8.5 11 5 9.5 8.5 8z"/></svg>';
+  const VID = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z"/></svg>';
   const e = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const scrim = document.createElement('div'); scrim.className = 'gd-scrim';
   const sheet = document.createElement('aside'); sheet.className = 'gd-sheet'; sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-label', cfg.title || '사용법'); sheet.setAttribute('aria-hidden', 'true');
@@ -1520,8 +1528,8 @@ function GuideKit(cfg) {
       if (b.h) h += `<h4 class="gd-h4">${e(b.h)}</h4>`;
       if (b.steps) h += `<ol class="gd-steps">${b.steps.map(x => `<li>${x}</li>`).join('')}</ol>`;
       if (b.img) { const dm = (cfg.dims || {})[b.img] || [b.w || 1280, b.hgt || 800]; h += `<figure class="gd-fig"${dm[1] > dm[0] ? ` style="max-width:${Math.min(420, Math.max(320, dm[0]))}px"` : dm[0] < 700 ? ` style="max-width:${Math.max(320, dm[0])}px"` : ''}><img src="${e(cfg.base + b.img)}" alt="${e(b.alt || b.h || s.title)}" loading="lazy" width="${dm[0]}" height="${dm[1]}">${b.legend || b.cap ? `<figcaption>${b.cap ? `<p style="margin:0 0 ${b.legend ? 8 : 0}px">${b.cap}</p>` : ''}${b.legend ? `<ol class="gd-legend">${b.legend.map((x, n) => `<li><span class="b">${n + 1}</span><span>${x}</span></li>`).join('')}</ol>` : ''}</figcaption>` : ''}</figure>`; }
-      if (b.video) { const v = (cfg.videos || {})[b.video] || {}; h += `<figure class="gd-vid"><button type="button" data-vplay="${e(b.video)}" aria-label="${e((v.label || '') + ' 동작 영상 보기')}"><img src="${e(cfg.base + 'v_' + b.video + '.jpg')}" alt="" loading="lazy"><span class="pl">${PLAY}동작 영상 보기${v.dur ? ` · ${v.dur}초` : ''}</span></button>${b.cap || v.cap ? `<figcaption>${b.cap || v.cap}</figcaption>` : ''}</figure>`; }
-      if (b.vgrid) h += `<div class="gd-vgrid">${b.vgrid.map(id => { const v = (cfg.videos || {})[id] || {}; return `<button type="button" class="gd-vcard" data-vmodal="${e(id)}"><img src="${e(cfg.base + 'v_' + id + '.jpg')}" alt="" loading="lazy"><span>${e(v.label || id)}<small>${e(v.sub || '')}${v.dur ? ` · ${v.dur}초` : ''}</small></span></button>`; }).join('')}</div>`;
+      if (b.video) { const v = (cfg.videos || {})[b.video] || {}; h += `<figure class="gd-vid"><button type="button" data-vplay="${e(b.video)}" aria-label="${e((v.label || '') + ' 동작 영상 보기')}"><img src="${e(cfg.base + 'v_' + b.video + '.jpg')}" alt="" loading="lazy"><span class="pl">${VID}동작 영상 보기${v.dur ? ` · ${v.dur}초` : ''}</span></button>${b.cap || v.cap ? `<figcaption>${b.cap || v.cap}</figcaption>` : ''}</figure>`; }
+      if (b.vgrid) h += `<div class="gd-vgrid">${b.vgrid.map(id => { const v = (cfg.videos || {})[id] || {}; return `<button type="button" class="gd-vcard" data-vmodal="${e(id)}"><img src="${e(cfg.base + 'v_' + id + '.jpg')}" alt="" loading="lazy"><i class="pi">${VID}</i><span>${e(v.label || id)}<small>${e(v.sub || '')}${v.dur ? ` · ${v.dur}초` : ''}</small></span></button>`; }).join('')}</div>`;
       if (b.tip) h += `<p class="gd-tip">${b.tip}</p>`;
       if (b.raw) h += b.raw;
     }
@@ -1545,13 +1553,29 @@ function GuideKit(cfg) {
     const sb = t.closest('[data-sec]'); if (sb) { cur = sb.dataset.sec; renderNav(); renderSec(); return; }
     const tb = t.closest('[data-tour]'); if (tb) { close(); setTimeout(() => startTour(tb.dataset.tour), 260); return; }
     const vp = t.closest('[data-vplay]'); if (vp) { const id = vp.dataset.vplay, img = vp.querySelector('img'); const vd = document.createElement('video'); vd.src = cfg.base + 'v_' + id + '.mp4'; vd.poster = img ? img.src : ''; vd.autoplay = true; vd.muted = true; vd.loop = true; vd.controls = true; vd.playsInline = true; vd.setAttribute('playsinline', ''); vp.replaceWith(vd); vd.play().catch(() => {}); return; }
-    const vm = t.closest('[data-vmodal]'); if (vm) { const id = vm.dataset.vmodal, v = (cfg.videos || {})[id] || {}; const z = document.createElement('div'); z.className = 'gd-vmodal'; z.setAttribute('role', 'dialog'); z.setAttribute('aria-label', (v.label || '') + ' 동작 영상'); z.innerHTML = `<video src="${e(cfg.base + 'v_' + id + '.mp4')}" poster="${e(cfg.base + 'v_' + id + '.jpg')}" autoplay muted loop controls playsinline></video><div class="t">${e(v.label || '')}${v.sec ? `<small>설명은 ‘${e(v.secTitle || '')}’ 장에 있어요 · 바깥을 누르면 닫혀요</small>` : '<small>바깥을 누르면 닫혀요</small>'}</div>`; z.addEventListener('click', ev2 => { if (ev2.target === z) z.remove(); }); document.body.appendChild(z); const vv = z.querySelector('video'); vv.play().catch(() => {}); return; }
+    const vm = t.closest('[data-vmodal]'); if (vm) { vmodal(vm.dataset.vmodal, vm); return; }
     const im = t.closest('.gd-fig img'); if (im) { const z = document.createElement('div'); z.className = 'gd-zoom'; z.innerHTML = `<img src="${e(im.getAttribute('src'))}" alt="">`; z.onclick = () => z.remove(); document.body.appendChild(z); return; }
     const act = t.closest('[data-gd-act]'); if (act && cfg.actions && cfg.actions[act.dataset.gdAct]) cfg.actions[act.dataset.gdAct](act);
   });
+  // 동작 영상 크게 보기: 닫기 단추(포커스), 바깥·Esc로 닫기, 설명 장으로 바로 가기
+  function vmodal(id, from) {
+    const v = (cfg.videos || {})[id] || {};
+    const z = document.createElement('div'); z.className = 'gd-vmodal';
+    z.setAttribute('role', 'dialog'); z.setAttribute('aria-modal', 'true'); z.setAttribute('aria-label', (v.label || '') + ' 동작 영상');
+    z.innerHTML = `<button type="button" class="gd-vx" aria-label="닫기">${X}</button><video src="${e(cfg.base + 'v_' + id + '.mp4')}" poster="${e(cfg.base + 'v_' + id + '.jpg')}" autoplay muted loop controls playsinline></video><div class="t">${e(v.label || '')}<small>${v.sec ? `<button type="button" class="gd-vgo">‘${e(v.secTitle || '')}’ 설명 보기</button> · ` : ''}바깥을 누르면 닫혀요</small></div>`;
+    const shut = () => { z.remove(); if (from && from.isConnected) from.focus(); };
+    z._shut = shut;
+    z.addEventListener('click', ev => {
+      if (ev.target === z || ev.target.closest('.gd-vx')) return shut();
+      if (ev.target.closest('.gd-vgo')) { z.remove(); cur = v.sec; renderNav(); renderSec(); }
+    });
+    document.body.appendChild(z);
+    z.querySelector('.gd-vx').focus();
+    z.querySelector('video').play().catch(() => {});
+  }
   document.addEventListener('keydown', ev => {
     if (ev.key !== 'Escape') return;
-    const vz = document.querySelector('.gd-vmodal'); if (vz) { vz.remove(); ev.stopImmediatePropagation(); return; }
+    const vz = document.querySelector('.gd-vmodal'); if (vz) { (vz._shut || (() => vz.remove()))(); ev.stopImmediatePropagation(); return; }
     const z = document.querySelector('.gd-zoom'); if (z) { z.remove(); ev.stopImmediatePropagation(); return; }
     if (T) { ev.stopImmediatePropagation(); endTour(); return; }
     if (sheet.classList.contains('on')) { ev.stopImmediatePropagation(); close(); }
