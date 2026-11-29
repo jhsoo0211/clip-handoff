@@ -14,6 +14,9 @@ if ($major -lt 18) { Write-Host "Node.js 18 이상이 필요해요 (지금 $majo
 
 $dir = Join-Path $env:LOCALAPPDATA 'ClipHandoff'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
+# 아이콘은 설치 폴더로 복사해서 써요 (앱 폴더 경로에 한글이 있어도 바로 가기가 깨지지 않게)
+Copy-Item -LiteralPath $icon -Destination (Join-Path $dir 'icon.ico') -Force
+$icon = Join-Path $dir 'icon.ico'
 function Write-Vbs($name, $extra) {
   $body = @"
 Set sh = CreateObject("WScript.Shell")
@@ -31,12 +34,15 @@ $run.Close()
 
 $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) '클립보드 건네기.lnk'
 $sh = New-Object -ComObject WScript.Shell
-$s = $sh.CreateShortcut($lnk)
+# WSH 바로 가기는 한글 파일 이름을 못 쓰는 PC가 있어서, 영문 이름으로 저장한 뒤 옮겨요
+$tmpLnk = Join-Path $dir 'cliphandoff-shortcut.lnk'
+$s = $sh.CreateShortcut($tmpLnk)
 $s.TargetPath = 'wscript.exe'
 $s.Arguments = "`"$(Join-Path $dir 'open.vbs')`""
 $s.IconLocation = $icon
 $s.Description = '클립보드 건네기 (로컬)'
 $s.Save()
+Move-Item -LiteralPath $tmpLnk -Destination $lnk -Force
 
 Start-Process wscript.exe -ArgumentList "`"$(Join-Path $dir 'open.vbs')`""
 Write-Host ''

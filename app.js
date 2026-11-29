@@ -592,6 +592,43 @@ $ErrorActionPreference = 'Stop'
 $dir = $PSScriptRoot
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 function Write-Result($o) { [IO.File]::WriteAllText((Join-Path $dir 'out.json'), (ConvertTo-Json -InputObject $o -Compress -Depth 4), $utf8) }
+# 'HTML Format'은 UTF-8 바이트 그대로 다뤄요 (WinForms는 .NET 4.0 대상 앱에서 ANSI로 바꿔 한글이 깨져요)
+$nativeSrc = @'
+using System;
+using System.Runtime.InteropServices;
+public static class GeonnegiClipNative1 {
+  [DllImport("user32.dll", SetLastError = true)] static extern bool OpenClipboard(IntPtr h);
+  [DllImport("user32.dll")] static extern bool CloseClipboard();
+  [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint f);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterClipboardFormat(string s);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr h);
+  [DllImport("kernel32.dll")] static extern UIntPtr GlobalSize(IntPtr h);
+  public static byte[] GetBytes(string format) {
+    uint f = RegisterClipboardFormat(format);
+    bool open = false;
+    for (int i = 0; i < 12 && !open; i++) { open = OpenClipboard(IntPtr.Zero); if (!open) System.Threading.Thread.Sleep(120); }
+    if (!open) return null;
+    try {
+      IntPtr h = GetClipboardData(f); if (h == IntPtr.Zero) return null;
+      IntPtr p = GlobalLock(h); if (p == IntPtr.Zero) return null;
+      try { int n = (int)GlobalSize(h).ToUInt64(); byte[] b = new byte[n]; Marshal.Copy(p, b, 0, n); return b; }
+      finally { GlobalUnlock(h); }
+    } finally { CloseClipboard(); }
+  }
+}
+'@
+function Get-HtmlUtf8 {
+  if (-not ('GeonnegiClipNative1' -as [type])) {
+    $dll = Join-Path $dir 'clipnative1.dll'
+    if (-not (Test-Path -LiteralPath $dll)) { Add-Type -TypeDefinition $nativeSrc -OutputAssembly $dll -OutputType Library }
+    if (-not ('GeonnegiClipNative1' -as [type])) { Add-Type -Path $dll }
+  }
+  $b = [GeonnegiClipNative1]::GetBytes('HTML Format')
+  if ($b -eq $null) { return $null }
+  $n = [Array]::IndexOf($b, [byte]0); if ($n -lt 0) { $n = $b.Length }
+  return $utf8.GetString($b, 0, $n)
+}
 function Use-Clipboard([scriptblock]$b) {
   for ($i = 0; $i -lt 12; $i++) { try { return (& $b) } catch { Start-Sleep -Milliseconds 120 } }
   return (& $b)
@@ -620,7 +657,9 @@ try {
         if ($t.Length -gt 0) { [IO.File]::WriteAllText((Join-Path $dir 'out.txt'), $t, $utf8); $r.text = 'out.txt' }
       }
       if ($d.GetDataPresent('HTML Format')) {
-        $h = Use-Clipboard { [System.Windows.Forms.Clipboard]::GetText([System.Windows.Forms.TextDataFormat]::Html) }
+        $h = $null
+        try { $h = Get-HtmlUtf8 } catch { $h = $null }
+        if (-not $h) { $h = Use-Clipboard { [System.Windows.Forms.Clipboard]::GetText([System.Windows.Forms.TextDataFormat]::Html) } }
         if ($h) { [IO.File]::WriteAllText((Join-Path $dir 'out.html'), $h, $utf8); $r.html = 'out.html' }
       }
     }
@@ -629,7 +668,11 @@ try {
     $o = New-Object System.Windows.Forms.DataObject
     $o.SetText([IO.File]::ReadAllText((Join-Path $dir 'in.txt'), $utf8), [System.Windows.Forms.TextDataFormat]::UnicodeText)
     $hp = Join-Path $dir 'in.html'
-    if (Test-Path -LiteralPath $hp) { $o.SetText([IO.File]::ReadAllText($hp, $utf8), [System.Windows.Forms.TextDataFormat]::Html) }
+    if (Test-Path -LiteralPath $hp) {
+      $hb = [IO.File]::ReadAllBytes($hp)
+      $z = New-Object byte[] ($hb.Length + 1); [Array]::Copy($hb, $z, $hb.Length)
+      $o.SetData('HTML Format', $false, (New-Object System.IO.MemoryStream (,$z)))
+    }
     Use-Clipboard { [System.Windows.Forms.Clipboard]::SetDataObject($o, $true) } | Out-Null
     Write-Result @{ ok = $true }
   } elseif ($Op -eq 'image') {
