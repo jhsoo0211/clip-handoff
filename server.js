@@ -121,7 +121,7 @@ function deskHotkey(b, cid) {
   const old = hotkeys.get(accel); if (old) { try { old.cp.kill(); } catch {} hotkeys.delete(accel); }
   if (!IS_WIN) return Promise.resolve({ ok: TEST });
   return new Promise(res => {
-    const cp = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'windows', 'hotkey.ps1'), '-Hotkey', accel], { windowsHide: true });
+    const cp = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'windows', 'hotkey.ps1'), '-Hotkey', accel, '-ParentPid', String(process.pid)], { windowsHide: true });
     let done = false, buf = '';
     const finish = ok => { if (!done) { done = true; res({ ok }); } };
     cp.stdout.setEncoding('utf8');
@@ -154,7 +154,7 @@ function lanIps() {
 function newDevice(ua) { const t = crypto.randomBytes(24).toString('hex'); devices.set(t, { ua: String(ua || '').slice(0, 160), at: Date.now() }); persist(); return t; }
 
 /* ---------------- HTTP ---------------- */
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.webmanifest': 'application/manifest+json' };
 const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra }); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
 const readBody = (req, max) => new Promise((res, rej) => { const ch = []; let n = 0; req.on('data', c => { n += c.length; if (n > max) { rej(Object.assign(new Error('too_large'), { code: 'too_large' })); req.destroy(); } else ch.push(c); }); req.on('end', () => res(Buffer.concat(ch))); req.on('error', rej); });
 const cookieOf = (req, k) => { const m = new RegExp('(?:^|;\\s*)' + k + '=([0-9a-f]{48})').exec(req.headers.cookie || ''); return m ? m[1] : null; };
@@ -196,7 +196,21 @@ const server = http.createServer(async (req, res) => {
     if (p === '/' || p === '/index.html') return send(res, 200, indexHtml(loop), 'text/html; charset=utf-8', setCookie);
     if (/^\/(app\.js|local\/claude-local\.js|lib\/[\w.\-]+|guide\/[\w.\-]+|favicon\.ico)$/.test(p)) {
       const fp = path.join(ROOT, p);
-      return fs.stat(fp, (e, st) => { if (e || !st.isFile()) return send(res, 404, 'not found', 'text/plain'); res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-cache' }); fs.createReadStream(fp).pipe(res); });
+      return fs.stat(fp, (e, st) => {
+        if (e || !st.isFile()) return send(res, 404, 'not found', 'text/plain');
+        const type = MIME[path.extname(fp)] || 'application/octet-stream';
+        const rg = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+        if (rg && (rg[1] || rg[2])) {
+          // 설명서 동영상: 사파리는 범위 요청이 되어야 재생해요
+          let a = rg[1] ? +rg[1] : st.size - +rg[2], b = rg[1] && rg[2] ? +rg[2] : st.size - 1;
+          if (a < 0) a = 0; if (b >= st.size) b = st.size - 1;
+          if (a > b) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+          res.writeHead(206, { 'Content-Type': type, 'Content-Length': b - a + 1, 'Content-Range': `bytes ${a}-${b}/${st.size}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' });
+          return fs.createReadStream(fp, { start: a, end: b }).pipe(res);
+        }
+        res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' });
+        fs.createReadStream(fp).pipe(res);
+      });
     }
     // ---- 실시간
     if (p === '/api/events') {

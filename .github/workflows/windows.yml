@@ -1,0 +1,31 @@
+name: 윈도우 검사
+
+# GitHub의 윈도우 서버에서 설치 → 클립보드 읽기·쓰기(앱 안의 PowerShell 그대로) → 단축키 → 로컬 서버 → 제거를 실제로 해 봐요.
+# 결과는 실행 화면의 Summary 표에 나와요.
+on:
+  push:
+    paths: ['windows/**', 'server.js', 'app.js', 'local/**', 'windows-setup.bat', '.github/workflows/windows.yml']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 한글·띄어쓰기 폴더로 옮기기
+        shell: pwsh
+        run: |
+          $dst = Join-Path $env:RUNNER_TEMP '내 프로그램\clip-handoff'
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          Copy-Item -Recurse -Force (Join-Path $env:GITHUB_WORKSPACE '*') $dst
+          "APP_DIR=$dst" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: 설치·클립보드·단축키·서버·제거 (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:APP_DIR 'windows\ci-check.ps1')
+          exit $LASTEXITCODE
