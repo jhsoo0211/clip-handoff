@@ -1,0 +1,13 @@
+{
+  "name": "clip-handoff",
+  "version": "1.0.0",
+  "description": "아이패드 ↔ 윈도우 PC 클립보드·사진·파일 건네기 (claude.ai 판과 같은 앱, 로컬 와이파이 서버 + QR 연결)",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "serve": "node server.js --no-open",
+    "setup:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/install.ps1",
+    "remove:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/uninstall.ps1"
+  }
+}
