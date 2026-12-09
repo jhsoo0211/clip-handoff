@@ -16,18 +16,20 @@
   }
 
   /* ---- 실시간 (SSE): 구독·방·단축키·프로세스 출력 ---- */
-  const subs = new Map(), roomFns = {}, procFns = new Map(), hotFns = new Map();
+  const subs = new Map(), roomFns = {}, procFns = new Map(), hotFns = new Map(), procEarly = new Map();
   let es = null, wasDown = false;
   function connect() {
     es = new EventSource(`/api/events?c=${CID}`);
     es.onopen = () => { if (wasDown) { wasDown = false; for (const [id, s] of subs) post('/api/db', { op: 'sub', id, ...s.req }).catch(() => {}); } };
-    es.onerror = () => { wasDown = true; };
+    // PC 서버가 꺼지면 구독마다 알려서 화면에 '연결이 끊겼어요'가 뜨게 해요. 다시 붙으면 새 스냅숏이 와서 저절로 돌아와요
+    es.onerror = () => { if (!wasDown) for (const s of subs.values()) if (s.err) try { s.err(Object.assign(new Error('PC와 연결이 끊겼어요'), { code: 'unavailable' })); } catch {} wasDown = true; };
     es.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.t === 'snap') { const s = subs.get(m.id); if (s) s.fn(m.r); }
       else if (m.t === 'room') (roomFns[m.topic] || []).forEach(f => { try { f(m.data); } catch (e) { console.error(e); } });
       else if (m.t === 'hotkey') { const f = hotFns.get(m.accel); if (f) try { f(); } catch (e) { console.error(e); } }
-      else if (m.t === 'proc') { const f = procFns.get(m.h); if (f) f(m.ev, m.data); }
+      // 프로그램 출력이 '시작했어요' 답보다 먼저 올 수 있어서, 아직 모르는 번호의 출력은 잠깐 모아 둬요
+      else if (m.t === 'proc') { const f = procFns.get(m.h); if (f) f(m.ev, m.data); else { const q = procEarly.get(m.h) || []; q.push([m.ev, m.data]); procEarly.set(m.h, q); setTimeout(() => procEarly.delete(m.h), 10000); } }
     };
   }
   connect();
@@ -37,9 +39,9 @@
   const segs = p => p.split('/').length;
   const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
   const snapOf = r => Object.freeze({ id: r.id, exists: !!r.exists, data: () => r.data, metadata: { fromCache: false, hasPendingWrites: false } });
-  function listen(req, fn) {
+  function listen(req, fn, err) {
     const id = rid() + rid();
-    subs.set(id, { req, fn });
+    subs.set(id, { req, fn, err });
     post('/api/db', { op: 'sub', id, ...req }).catch(() => {});
     return () => { subs.delete(id); post('/api/db', { op: 'unsub', id }).catch(() => {}); };
   }
@@ -51,7 +53,7 @@
       set: d => post('/api/db', { op: 'set', path, data: d }).then(() => {}),
       update: d => post('/api/db', { op: 'update', path, data: d }).then(() => {}),
       delete: () => post('/api/db', { op: 'delete', path }).then(() => {}),
-      onSnapshot(next) { return listen({ kind: 'doc', path }, r => next(snapOf(r))); },
+      onSnapshot(next, err) { return listen({ kind: 'doc', path }, r => next(snapOf(r)), err); },
       collection: p => colRef(path + '/' + p),
     };
   }
@@ -65,7 +67,7 @@
       orderBy: (f, d = 'asc') => query(path, { ...q, orderBy: [f, d] }),
       limit: n => query(path, { ...q, limit: n }),
       get: async () => qsnap(await post('/api/db', { op: 'query', path, q }), []),
-      onSnapshot(next) { let prev = []; return listen({ kind: 'query', path, q }, list => { const s = qsnap(list, prev); prev = list; next(s); }); },
+      onSnapshot(next, err) { let prev = []; return listen({ kind: 'query', path, q }, list => { const s = qsnap(list, prev); prev = list; next(s); }, err); },
     };
   }
   function colRef(path) {
@@ -132,7 +134,7 @@
           on: (e, f) => { (ls[e] ||= []).push(f); },
           kill: async () => { cp.killed = true; await ready; return post('/api/desk/kill', { h }); },
         };
-        const ready = post('/api/desk/spawn', { cmd, args, opts }).then(r => { h = r.h; procFns.set(h, (ev, data) => { if (ev === 'exit') { procFns.delete(h); ls.exit.forEach(f => f(data.code, data.signal)); } else if (ev === 'error') { procFns.delete(h); ls.error.forEach(f => f(new Error(data))); } else (ls[ev] || []).forEach(f => f(data)); }); return r.pid; }, e => { ls.error.forEach(f => f(e)); });
+        const ready = post('/api/desk/spawn', { cmd, args, opts }).then(r => { h = r.h; const fn = (ev, data) => { if (ev === 'exit') { procFns.delete(h); ls.exit.forEach(f => f(data.code, data.signal)); } else if (ev === 'error') { procFns.delete(h); ls.error.forEach(f => f(new Error(data))); } else (ls[ev] || []).forEach(f => f(data)); }; procFns.set(h, fn); const early = procEarly.get(h); if (early) { procEarly.delete(h); for (const [ev, data] of early) fn(ev, data); } return r.pid; }, e => { ls.error.forEach(f => f(e)); });
         cp.pid = ready;
         return cp;
       },
