@@ -6,7 +6,7 @@
   node server.js --no-open     창은 열지 않아요
   node server.js --background  로그인할 때 숨어서 켜는 용도 (앱 창은 작게 열어 둬요)
 
-  · 같은 와이파이의 아이패드는 PC 화면의 [아이패드 연결] QR을 찍으면 붙어요 (처음 한 번)
+  · 같은 와이파이의 아이패드·폰은 PC 화면의 [아이패드·폰 연결] QR을 찍으면 붙어요 (처음 한 번)
   · 기록과 파일은 이 PC의 ~/.clip-handoff 에만 저장돼요. 인터넷으로 나가지 않아요
   · 윈도우에서는 PC 앱 기능(단축키, 받은 것 자동 복사, 파일 저장)을 PowerShell로 처리해요
 */
@@ -37,14 +37,20 @@ const secret = (() => { let t = readJson('secret.json', null); if (!t) { t = { d
 const devices = new Map(Object.entries(readJson('devices.json', {}))); // 기기 토큰 → { name, at }
 const docs = new Map(Object.entries(readJson('docs.json', {})));
 const assets = new Map(Object.entries(readJson('assets.json', {}))); // id → { type, size, at }
-let saveTimer = 0;
-function persist() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const w = (f, o) => { const tmp = path.join(DATA, f + '.tmp'); fs.writeFileSync(tmp, JSON.stringify(o)); fs.renameSync(tmp, path.join(DATA, f)); };
-    try { w('docs.json', Object.fromEntries(docs)); w('assets.json', Object.fromEntries(assets)); w('devices.json', Object.fromEntries(devices)); } catch (e) { console.error('저장 실패:', e.message); }
-  }, 400);
+let saveTimer = 0, dirtySince = 0;
+function saveNow() {
+  clearTimeout(saveTimer); saveTimer = 0; dirtySince = 0;
+  const w = (f, o) => { const tmp = path.join(DATA, f + '.tmp'); fs.writeFileSync(tmp, JSON.stringify(o)); fs.renameSync(tmp, path.join(DATA, f)); };
+  try { w('docs.json', Object.fromEntries(docs)); w('assets.json', Object.fromEntries(assets)); w('devices.json', Object.fromEntries(devices)); } catch (e) { console.error('저장 실패:', e.message); }
 }
+// 잠깐 모았다가 저장해요. 쓰기가 계속 이어져도 2초 안에는 꼭 저장해요
+function persist() {
+  const now = Date.now(); if (!dirtySince) dirtySince = now;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, now - dirtySince > 2000 ? 0 : 400);
+}
+// 꺼질 때 남은 것을 저장해요 (Ctrl+C, 창 닫기, 로그아웃)
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) { try { process.on(sig, () => { if (dirtySince) saveNow(); process.exit(0); }); } catch {} }
 
 /* ---------------- 문서 저장소 (앱이 쓰는 db 흉내) ---------------- */
 const clone = o => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
@@ -151,7 +157,7 @@ function lanIps() {
   const rank = ip => (ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 2 : 3);
   return [...new Set(out)].sort((a, b) => rank(a) - rank(b));
 }
-function newDevice(ua) { const t = crypto.randomBytes(24).toString('hex'); devices.set(t, { ua: String(ua || '').slice(0, 160), at: Date.now() }); persist(); return t; }
+function newDevice(ua) { const t = crypto.randomBytes(24).toString('hex'); devices.set(t, { ua: String(ua || '').slice(0, 160), at: Date.now() }); saveNow(); return t; }
 
 /* ---------------- HTTP ---------------- */
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.webmanifest': 'application/manifest+json' };
@@ -176,7 +182,7 @@ const server = http.createServer(async (req, res) => {
     const loop = isLoop(req);
     const hostOk = loop ? (host === `127.0.0.1:${PORT}` || host === `localhost:${PORT}`) : /^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(host);
     if (!hostOk) return send(res, 403, page('접근할 수 없어요', 'IP 주소로 열어 주세요.'), 'text/html; charset=utf-8');
-    // 다른 사이트가 이 PC(또는 아이패드)의 브라우저를 통해 몰래 글을 넣거나 지우지 못하게 (CSRF)
+    // 다른 사이트가 이 PC(또는 아이패드·폰)의 브라우저를 통해 몰래 글을 넣거나 지우지 못하게 (CSRF)
     const sfs = req.headers['sec-fetch-site'], origin = req.headers.origin;
     if ((p.startsWith('/api/') || p.startsWith('/_blob/')) && p !== '/api/ping' && ((sfs && sfs !== 'same-origin' && sfs !== 'none') || (origin && origin !== `http://${host}`))) return send(res, 403, { error: 'cross-site' });
     // 누구인지: 이 PC 창 / 연결한 기기 / 모르는 기기
@@ -186,13 +192,13 @@ const server = http.createServer(async (req, res) => {
     const setCookie = !loop && dev && devices.has(dev) ? { 'Set-Cookie': `ch=${dev}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly` } : {};
     if (!loop && u.searchParams.get('pair')) {
       const code = u.searchParams.get('pair'), exp = pairs.get(code);
-      if (!exp || exp < Date.now()) return send(res, 410, page('QR 시간이 지났어요', 'PC 화면의 [아이패드 연결]에서 <b>새 QR</b>을 눌러 다시 찍어 주세요.'), 'text/html; charset=utf-8');
+      if (!exp || exp < Date.now()) return send(res, 410, page('QR 시간이 지났어요', 'PC 화면의 [아이패드·폰 연결]에서 <b>새 QR</b>을 눌러 다시 찍어 주세요.'), 'text/html; charset=utf-8');
       const t = newDevice(req.headers['user-agent']);
       res.writeHead(302, { Location: `/?d=${t}`, 'Set-Cookie': `ch=${t}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly`, 'Cache-Control': 'no-store' }); return res.end();
     }
     const known = loop || (dev && devices.has(dev));
     if (p === '/api/ping') return send(res, 200, { app: 'clip-handoff', known: !!known });
-    if (!known) return p.startsWith('/api/') || p.startsWith('/_blob/') ? send(res, 401, { error: 'pair' }) : send(res, 401, page('PC와 먼저 연결해 주세요', 'PC에서 클립보드 건네기를 열고 <b>아이패드 연결</b>을 눌러 나온 QR을 이 기기 카메라로 찍으세요.'), 'text/html; charset=utf-8');
+    if (!known) return p.startsWith('/api/') || p.startsWith('/_blob/') ? send(res, 401, { error: 'pair' }) : send(res, 401, page('PC와 먼저 연결해 주세요', 'PC에서 클립보드 건네기를 열고 <b>아이패드·폰 연결</b>을 눌러 나온 QR을 이 기기 카메라로 찍으세요.'), 'text/html; charset=utf-8');
     if (devices.has(dev)) { const d = devices.get(dev); if (Date.now() - (d.seen || 0) > 60e3) { d.seen = Date.now(); persist(); } }
 
     // ---- 앱 화면
@@ -307,7 +313,7 @@ function ping() { return new Promise(r => { const q = http.get({ host: '127.0.0.
   server.listen(PORT, '0.0.0.0', () => {
     const ips = lanIps();
     console.log(`클립보드 건네기: http://127.0.0.1:${PORT}/  (이 PC)`);
-    if (ips.length) console.log(`같은 와이파이 기기: http://${ips[0]}:${PORT}/  ← PC 화면의 [아이패드 연결] QR로 붙이세요`);
+    if (ips.length) console.log(`같은 와이파이 기기: http://${ips[0]}:${PORT}/  ← PC 화면의 [아이패드·폰 연결] QR로 붙이세요`);
     console.log('끄려면 Ctrl+C');
     if (!flag('--no-open')) openWindow(flag('--background'));
   });

@@ -48,6 +48,6 @@ Start-Process wscript.exe -ArgumentList "`"$(Join-Path $dir 'open.vbs')`""
 Write-Host ''
 Write-Host '설치했어요.' -ForegroundColor Green
 Write-Host ' · 처음 켤 때 "Windows 보안 경고"가 뜨면 [개인 네트워크]에 체크하고 [허용]을 눌러 주세요 (아이패드가 이 PC에 붙으려면 필요해요)'
-Write-Host ' · PC 창의 [아이패드 연결]을 눌러 QR을 아이패드 카메라로 찍으세요'
+Write-Host ' · PC 창의 [아이패드·폰 연결]을 눌러 QR을 아이패드나 폰 카메라로 찍으세요'
 Write-Host ' · 시작 메뉴 → 클립보드 건네기'
 Write-Host ' · 지우려면: powershell -ExecutionPolicy Bypass -File windows\uninstall.ps1'

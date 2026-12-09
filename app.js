@@ -68,11 +68,18 @@ function detectPlat() {
   if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 0)) return 'ipad';
   if (/iPhone|iPod/.test(ua)) return 'iphone';
   if (/Android/.test(ua)) return 'android';
+  // 안드로이드 크롬의 '데스크톱 사이트'는 Linux로 나와요: 손가락만 있는 화면이면 폰으로
+  if (/Linux/.test(ua) && navigator.maxTouchPoints > 1 && matchMedia('(hover: none)').matches) return 'android';
   if (/Windows/.test(ua)) return 'windows';
   if (/Macintosh/.test(ua)) return 'mac';
   return 'other';
 }
+const isPad = () => MOBILE(S.plat);
 const PLAT_NAME = { ipad: 'iPad', iphone: 'iPhone', android: 'Android', windows: 'Windows PC', mac: 'Mac', other: '브라우저' };
+// 아이패드·아이폰·안드로이드: PC 기능(단축키·QR 띄우기) 없이 링크로 쓰는 기기
+const MOBILE = p => p === 'ipad' || p === 'iphone' || p === 'android';
+// 이 연결에서 클립보드를 바로 읽을 수 있는지 (http 로컬 판은 못 읽어요)
+const canReadClip = () => !!(navigator.clipboard && navigator.clipboard.read && window.isSecureContext);
 const PLAT_ICON = { ipad: 'tablet', iphone: 'phone', android: 'phone', windows: 'monitor', mac: 'monitor', other: 'monitor' };
 
 /* ---------- settings ---------- */
@@ -437,6 +444,9 @@ function copyItem(it) {
   if (S.win?.ready) return winApply(it, { manual: true }).then(() => afterReceived(it, 'copy'));
   const data = payloadOf(it);
   let p;
+  if (it.kind === 'text' && !navigator.clipboard && it.text != null && !it.textAsset) {
+    if (legacyCopy(it.text)) { toast('복사했어요. 붙여넣기 하면 돼요'); afterReceived(it, 'copy'); return Promise.resolve(); }
+  }
   if (it.kind === 'text') {
     const types = { 'text/plain': data.then(d => new Blob([d.text], { type: 'text/plain' })) };
     if (it.html || it.htmlAsset) types['text/html'] = data.then(d => new Blob([d.html || esc(d.text)], { type: 'text/html' }));
@@ -981,7 +991,8 @@ function renderSlip() {
     body = `<div class="slip-body"><div class="slip-img">${src ? `<img alt="${esc(f.name)}" src="${esc(src)}" id="slipImg">` : icon('image')}</div></div>`;
     foot = it.purged ? `<span class="slip-note">${icon('check')}받은 기기에 저장했고 서버에서는 지웠어요</span>` :
       `<button class="btn primary big" data-a="copy">${icon('copy')}복사</button><button class="btn line big" data-a="save">${icon('save')}저장</button>`;
-    if (src && f.enc !== 'raw') payloadOf(it).then(d => { const im = $('#slipImg'); if (im && S.current !== null) { const u = URL.createObjectURL(d.blobs[0]); im.src = u; setTimeout(() => URL.revokeObjectURL(u), 60000); } }).catch(() => {});
+    // 작은 미리보기 대신 원래 사진으로 (복사도 빨라져요). 아주 큰 사진은 누를 때 받아요
+    if (src && f.enc !== 'raw' && !it.purged && (f.size || 0) <= 15 * 1048576) payloadOf(it).then(d => { const im = $('#slipImg'); if (im && $('#slip').dataset.id === it.id) { const u = URL.createObjectURL(d.blobs[0]); im.src = u; setTimeout(() => URL.revokeObjectURL(u), 60000); } }).catch(() => {});
   } else {
     body = `<div class="slip-body"><ul class="files">${it.files.map((f, i) => `<li>${icon('file')}<span class="fname" title="${esc(f.name)}">${esc(f.name)}</span><span class="fsize">${sizeLabel(f.size)}</span>${it.purged ? '<span></span>' : `<button class="btn icon" data-a="savei" data-i="${i}" aria-label="${esc(f.name)} 저장" title="저장">${icon('save')}</button>`}</li>`).join('')}</ul></div>`;
     foot = it.purged ? `<span class="slip-note">${icon('check')}받은 기기에 저장했고 서버에서는 지웠어요</span>` :
@@ -997,7 +1008,7 @@ function renderSend() {
   const ready = !!(S.db && S.uid);
   const others = otherDevices();
   $('#sendClip').innerHTML = `${icon('clip')}${S.win?.ready ? 'PC 클립보드 보내기' : '클립보드 보내기'}`;
-  $('#pickFiles').innerHTML = `${icon('files')}${S.plat === 'ipad' || S.plat === 'iphone' ? '사진·파일' : '파일 고르기'}`;
+  $('#pickFiles').innerHTML = `${icon('files')}${isPad() ? '사진·파일' : '파일 고르기'}`;
   $('#sendText').innerHTML = `${icon('send')}보내기`;
   $('#sendText').hidden = !$('#compose').value.trim();
   for (const b of ['#sendClip', '#pickFiles', '#sendText']) $(b).disabled = !ready || !!S.sending;
@@ -1008,7 +1019,9 @@ function renderSend() {
   const sc = S.local.shortcut.split('+').map(k => `<span class="kbd">${esc(k)}</span>`).join('');
   let hint = '';
   if (S.win?.ready) hint = `${sc} 누르면 지금 복사한 것을 바로 보내요${S.local.autoSend ? ' · 복사하면 자동으로 보내는 중' : ''}`;
-  else if (S.plat === 'ipad' || S.plat === 'iphone') hint = '복사한 뒤 <b style="font-weight:500">클립보드 보내기</b>를 누르고 뜨는 <b style="font-weight:500">붙여넣기</b>를 누르면 돼요';
+  else if (isPad()) hint = !canReadClip() ? '복사한 뒤 위 칸을 <b style="font-weight:500">길게 눌러 붙여넣기</b> 하면 바로 보내져요'
+    : S.plat === 'android' ? '복사한 뒤 <b style="font-weight:500">클립보드 보내기</b>를 누르면 바로 보내져요. 처음 한 번은 <b style="font-weight:500">허용</b>을 눌러요'
+    : '복사한 뒤 <b style="font-weight:500">클립보드 보내기</b>를 누르고 뜨는 <b style="font-weight:500">붙여넣기</b>를 누르면 돼요';
   else if (S.installState === 'available') hint = 'PC 앱으로 설치하면 단축키로 바로 보내고, 받은 것은 자동으로 클립보드에 들어가요 · <button class="btn line" data-a="install" style="height:28px">PC 앱으로 설치</button>';
   else hint = `<span class="kbd">${S.plat === 'mac' ? '⌘' : 'Ctrl'}</span><span class="kbd">V</span> 이 화면에서 붙여넣으면 바로 보내져요 · 파일은 끌어다 놓아도 돼요`;
   $('#sendHint').innerHTML = hint;
@@ -1124,7 +1137,7 @@ function wire() {
       await send(d, { source: 'button' });
     } catch {
       const c = $('#compose'); c.focus();
-      toast(S.plat === 'ipad' || S.plat === 'iphone' ? '칸을 길게 누르고 붙여넣기를 누르면 바로 보내져요' : '이 칸에서 Ctrl+V 하면 바로 보내져요');
+      toast(isPad() ? '칸을 길게 누르고 붙여넣기를 누르면 바로 보내져요' : `이 칸에서 ${S.plat === 'mac' ? '⌘' : 'Ctrl'}+V 하면 바로 보내져요`);
     }
   };
   $('#pickFiles').onclick = () => $('#fileInput').click();
@@ -1328,7 +1341,7 @@ const QR = (() => {
   return { encode, svg };
 })();
 
-/* ================= 아이패드 연결 (QR) ================= */
+/* ================= 아이패드·폰 연결 (QR) ================= */
 const ARTIFACT_URL = 'https://claude.ai/artifact/5sZYxCGHREVEjoXF3vXyWC';
 const LOCAL = window.__CLIP_LOCAL || null;
 IC.qr = '<rect x="3.5" y="3.5" width="6" height="6" rx="1"/><rect x="14.5" y="3.5" width="6" height="6" rx="1"/><rect x="3.5" y="14.5" width="6" height="6" rx="1"/><path d="M14.5 14.5h2.5v2.5M20.5 14.5v.01M14.5 20.5h.01M17.5 18v2.5h3"/>';
@@ -1360,7 +1373,7 @@ async function openPair() {
   pairCss();
   closePair();
   const sc = document.createElement('div'); sc.className = 'pair-scrim'; sc.id = 'pairScrim';
-  sc.innerHTML = `<div class="pair" role="dialog" aria-modal="true" aria-labelledby="pairT"><h2 id="pairT">아이패드 연결</h2><div id="pairBody"><p>QR을 만드는 중…</p></div><div class="row"><button class="btn" type="button" data-p="close">닫기</button></div></div>`;
+  sc.innerHTML = `<div class="pair" role="dialog" aria-modal="true" aria-labelledby="pairT"><h2 id="pairT">아이패드·폰 연결</h2><div id="pairBody"><p>QR을 만드는 중…</p></div><div class="row"><button class="btn" type="button" data-p="close">닫기</button></div></div>`;
   document.body.appendChild(sc);
   sc.addEventListener('pointerdown', e => { if (e.target === sc) closePair(); });
   sc.addEventListener('click', async e => {
@@ -1372,7 +1385,7 @@ async function openPair() {
   });
   document.addEventListener('keydown', pairKey, true);
   const known = new Set(otherDevices().map(d => d.id));
-  pairWatch = () => { const nw = otherDevices().find(d => !known.has(d.id)); if (nw && $('#pairScrim')) { toast(`${nw.name || '새 기기'}가 연결됐어요`); closePair(); } };
+  pairWatch = () => { const nw = otherDevices().find(d => !known.has(d.id)); if (nw && $('#pairScrim')) { toast(`연결됐어요 · ${nw.name || '새 기기'}`); closePair(); } };
   await renderPair(false);
   $('.pair .btn', sc)?.focus();
 }
@@ -1382,16 +1395,16 @@ function closePair() { const sc = $('#pairScrim'); if (sc) sc.remove(); clearInt
 async function renderPair(renew) {
   const body = $('#pairBody'); if (!body) return;
   if (!LOCAL) {
-    body.innerHTML = `<p>아이패드 카메라로 아래 QR을 찍으면 사파리에서 이 앱이 열려요. <b>같은 claude.ai 계정</b>으로 로그인돼 있으면 바로 연결돼요.</p><div class="code">${QR.svg(ARTIFACT_URL)}</div><ol><li>아이패드 카메라 앱을 열고 QR에 비춰요</li><li>뜨는 노란 링크를 눌러 사파리로 열어요</li><li>공유 → <b>홈 화면에 추가</b>를 하면 다음부터 앱처럼 열려요</li></ol><div class="url"><input id="pairUrl" readonly value="${esc(ARTIFACT_URL)}" aria-label="앱 링크"><button class="btn" type="button" data-p="copy">복사</button></div>`;
+    body.innerHTML = `<p>아이패드나 폰 카메라로 아래 QR을 찍으면 이 앱이 열려요. <b>같은 claude.ai 계정</b>으로 로그인돼 있으면 바로 연결돼요.</p><div class="code">${QR.svg(ARTIFACT_URL)}</div><ol><li>카메라 앱을 열고 QR에 비춰요 (안드로이드는 카메라나 구글 렌즈)</li><li>뜨는 링크를 눌러 열어요. 아이패드·아이폰은 사파리, 안드로이드는 크롬</li><li><b>홈 화면에 추가</b>를 해 두면 다음부터 앱처럼 열려요 (사파리는 공유 버튼, 크롬은 ⋮ 메뉴)</li></ol><div class="url"><input id="pairUrl" readonly value="${esc(ARTIFACT_URL)}" aria-label="앱 링크"><button class="btn" type="button" data-p="copy">복사</button></div>`;
     return;
   }
   try {
     if (renew || !pairData || pairData.exp < Date.now() + 5000) pairData = await (await fetch(`/api/pair${renew ? '?renew=1' : ''}`, { method: 'POST', headers: { 'X-Clip-Token': LOCAL.token } })).json();
     const ips = pairData.ips || [];
     if (!pairIp || !ips.includes(pairIp)) pairIp = ips[0];
-    if (!pairIp) { body.innerHTML = '<p>이 PC가 와이파이·랜에 연결돼 있지 않아요. 아이패드와 같은 와이파이에 연결한 뒤 다시 눌러 주세요.</p>'; return; }
+    if (!pairIp) { body.innerHTML = '<p>이 PC가 와이파이·랜에 연결돼 있지 않아요. 아이패드·폰과 같은 와이파이에 연결한 뒤 다시 눌러 주세요.</p>'; return; }
     const url = `http://${pairIp}:${pairData.port}/?pair=${pairData.code}`;
-    body.innerHTML = `<p>아이패드를 <b>이 PC와 같은 와이파이</b>에 연결하고, 카메라로 아래 QR을 찍으세요. 사파리에서 열리면 바로 연결돼요.</p>${ips.length > 1 ? `<div class="ips" aria-label="이 PC 주소">${ips.map(ip => `<button type="button" data-ip="${esc(ip)}" aria-pressed="${ip === pairIp}">${esc(ip)}</button>`).join('')}</div>` : ''}<div class="code">${QR.svg(url)}</div><ol><li>아이패드 카메라 앱을 열고 QR에 비춰요</li><li>노란 링크를 눌러 사파리로 열어요 (처음 한 번만)</li><li>공유 → <b>홈 화면에 추가</b>를 하면 다음부터 앱처럼 열려요</li></ol><div class="url"><input id="pairUrl" readonly value="${esc(url)}" aria-label="연결 주소"><button class="btn" type="button" data-p="copy">복사</button></div><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><span class="tm" id="pairTm"></span><button class="btn" type="button" data-p="renew">새 QR</button></div>`;
+    body.innerHTML = `<p>아이패드나 폰을 <b>이 PC와 같은 와이파이</b>에 연결하고, 카메라로 아래 QR을 찍으세요. 열리면 바로 연결돼요 (아이패드·아이폰은 사파리, 안드로이드는 크롬).</p>${ips.length > 1 ? `<div class="ips" aria-label="이 PC 주소">${ips.map(ip => `<button type="button" data-ip="${esc(ip)}" aria-pressed="${ip === pairIp}">${esc(ip)}</button>`).join('')}</div>` : ''}<div class="code">${QR.svg(url)}</div><ol><li>카메라 앱을 열고 QR에 비춰요 (안드로이드는 카메라나 구글 렌즈)</li><li>뜨는 링크를 눌러 열어요 (처음 한 번만)</li><li><b>홈 화면에 추가</b>를 해 두면 다음부터 앱처럼 열려요 (사파리는 공유 버튼, 크롬은 ⋮ 메뉴)</li></ol><div class="url"><input id="pairUrl" readonly value="${esc(url)}" aria-label="연결 주소"><button class="btn" type="button" data-p="copy">복사</button></div><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><span class="tm" id="pairTm"></span><button class="btn" type="button" data-p="renew">새 QR</button></div>`;
     clearInterval(pairTimer);
     const tick = () => { const s = Math.max(0, Math.round((pairData.exp - Date.now()) / 1000)); const el = $('#pairTm'); if (el) el.textContent = s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} 동안 쓸 수 있어요` : '시간이 지났어요. 새 QR을 누르세요'; };
     tick(); pairTimer = setInterval(tick, 1000);
@@ -1399,16 +1412,16 @@ async function renderPair(renew) {
 }
 function wirePair() {
   const b = document.createElement('button'); b.className = 'btn'; b.id = 'pairBtn'; b.type = 'button';
-  b.setAttribute('aria-label', '아이패드 연결'); b.title = '아이패드 연결 (QR)';
-  b.innerHTML = `${icon('qr')}<span class="lbl">아이패드 연결</span>`;
+  b.setAttribute('aria-label', '아이패드·폰 연결'); b.title = '아이패드·폰 연결 (QR)';
+  b.innerHTML = `${icon('qr')}<span class="lbl">아이패드·폰 연결</span>`;
   $('#guideBtn').before(b);
   b.addEventListener('click', openPair);
-  const show = () => { b.hidden = isPad(); };
+  const show = () => { b.hidden = isPad() || !!(LOCAL && !LOCAL.token); };
   show();
   return show;
 }
 
-const GUIDE_DIMS = /*DIMS*/{"c01_ipad.jpg":[1180,820],"c02_install.jpg":[546,418],"c03_setup.jpg":[546,473],"c04_ready.jpg":[1100,760],"c05_receive_text.jpg":[590,321],"c06_receive_img.jpg":[590,332],"c07_pc_got.jpg":[550,285],"c08_sending.jpg":[586,470],"c09_files.jpg":[590,373],"c10_history.jpg":[590,523],"c11_settings.jpg":[380,1090],"c12_settings_pc.jpg":[380,760],"c13_pairbtn.jpg":[1100,56],"c14_pair_local.jpg":[440,647]}/*END*/;
+const GUIDE_DIMS = /*DIMS*/{"c01_ipad.jpg":[1180,820],"c02_install.jpg":[546,418],"c03_setup.jpg":[546,473],"c04_ready.jpg":[1100,760],"c05_receive_text.jpg":[590,321],"c06_receive_img.jpg":[590,525],"c07_pc_got.jpg":[550,285],"c08_sending.jpg":[586,470],"c09_files.jpg":[590,373],"c10_history.jpg":[590,523],"c11_settings.jpg":[380,1090],"c12_settings_pc.jpg":[380,760],"c13_pairbtn.jpg":[1100,56],"c14_pair_local.jpg":[440,690]}/*END*/;
 /* ================= 사용법: 설명서 + 화면에서 따라 해보기 ================= */
 function GuideKit(cfg) {
   const A = cfg.accent || '#c23a2e';
@@ -1657,11 +1670,10 @@ function GuideKit(cfg) {
 
 /* ---- 클립보드 건네기 사용법 ---- */
 const GK = s => s.split('+').map(x => `<span class="gd-kbd">${x}</span>`).join('');
-const isPad = () => S.plat === 'ipad' || S.plat === 'iphone';
 const CLIP_SECTIONS = () => [
-  { id: 'what', group: '시작', title: '어떤 앱인가요', lead: '아이패드와 윈도우 PC 사이에서 복사한 글·사진·파일을 바로 건네줘요. 카톡으로 나에게 보내던 일을 대신해요.',
+  { id: 'what', group: '시작', title: '어떤 앱인가요', lead: '아이패드·폰과 윈도우 PC 사이에서 복사한 글·사진·파일을 바로 건네줘요. 카톡으로 나에게 보내던 일을 대신해요.',
     blocks: [
-      { h: '준비물', steps: ['두 기기 모두 <b>같은 claude.ai 계정</b>으로 로그인해요', 'PC에는 <b>Claude 데스크톱 앱</b>을 설치해요 (단축키와 자동 클립보드를 쓰려면 필요해요)', '아이패드는 사파리에서 링크를 열어요'] },
+      { h: '준비물', steps: ['두 기기 모두 <b>같은 claude.ai 계정</b>으로 로그인해요', 'PC에는 <b>Claude 데스크톱 앱</b>을 설치해요 (단축키와 자동 클립보드를 쓰려면 필요해요)', '아이패드·아이폰은 사파리, 안드로이드 폰은 크롬에서 링크를 열어요'] },
       { h: '한눈에 보기', img: 'c01_ipad.jpg', legend: ['<b>연결 상태</b>와 이 기기 이름. 파란 점이면 연결된 거예요', '<b>받은 것</b>: 다른 기기에서 보낸 것이 크게 떠요', '<b>붙여넣기 칸</b>: 여기에 붙여넣으면 바로 보내져요. 직접 써서 보낼 수도 있어요', '<b>클립보드 보내기</b>', '<b>사진·파일</b> 고르기', '<b>기록 없이 보내기</b>: 받은 기기가 꺼내면 바로 지워져요', '<b>기록</b>: 주고받은 것 목록', '<b>설정</b>'] },
       { tip: '연결된 기기끼리만 주고받아요. 링크를 다른 사람에게 보내도 내 기록은 보이지 않아요.' },
     ] },
@@ -1676,19 +1688,19 @@ const CLIP_SECTIONS = () => [
       { img: 'c04_ready.jpg', legend: ['<b>단축키</b> 안내. 이 키를 누르면 지금 복사한 것이 바로 가요', '<b>PC 클립보드 보내기</b>: 단축키 대신 눌러도 돼요', '<b>연결 상태</b>'] },
       { tip: '창을 닫아도 알림 영역(시계 옆)의 아이콘이 남아 있으면 계속 받아요. 아이콘을 누르면 <b>지금 클립보드 보내기</b>와 <b>복사하면 자동으로 보내기</b>를 고를 수 있어요.' },
     ] },
-  { id: 'qr', group: '시작', title: 'QR로 아이패드 연결', lead: 'PC 화면의 [아이패드 연결]을 누르고, 아이패드 카메라로 QR을 찍으면 끝이에요.',
+  { id: 'qr', group: '시작', title: 'QR로 아이패드·폰 연결', lead: 'PC 화면의 [아이패드·폰 연결]을 누르고, 카메라로 QR을 찍으면 끝이에요.',
     tours: [{ id: 'pair', label: '화면에서 따라 해보기' }],
     blocks: [
       { video: 'qr-pair' },
-      { img: 'c13_pairbtn.jpg', legend: ['PC 화면 위쪽의 <b>아이패드 연결</b> (아이패드에서는 안 보여요)'] },
-      { steps: ['PC에서 <b>아이패드 연결</b>을 눌러요', '아이패드 <b>카메라</b> 앱을 열고 QR에 비춰요', '뜨는 노란 링크를 눌러 사파리로 열어요', '공유 → <b>홈 화면에 추가</b>를 해 두면 다음부터 앱처럼 열려요'] },
-      { img: 'c14_pair_local.jpg', legend: ['아이패드 카메라로 찍을 <b>QR</b>', 'QR을 못 찍을 때 직접 칠 <b>주소</b>', '로컬 설치판은 QR을 <b>10분</b> 동안 쓸 수 있어요', '<b>새 QR</b>'], cap: '로컬 설치판의 연결 화면이에요. claude.ai 링크판은 앱 링크가 QR에 담겨 있고, 같은 계정으로 로그인돼 있으면 바로 붙어요.' },
-      { tip: '아이패드가 붙으면 PC의 연결 창이 저절로 닫히고 “iPad가 연결됐어요”가 떠요.' },
+      { img: 'c13_pairbtn.jpg', legend: ['PC 화면 위쪽의 <b>아이패드·폰 연결</b> (아이패드·폰에서는 안 보여요)'] },
+      { steps: ['PC에서 <b>아이패드·폰 연결</b>을 눌러요', '아이패드나 폰의 <b>카메라</b> 앱을 열고 QR에 비춰요 (안드로이드는 카메라나 구글 렌즈)', '뜨는 링크를 눌러 열어요. 아이패드·아이폰은 사파리, 안드로이드는 크롬으로 열려요', '<b>홈 화면에 추가</b>를 해 두면 다음부터 앱처럼 열려요 (사파리는 공유 버튼, 크롬은 ⋮ 메뉴)', '기기마다 한 번씩 찍으면 돼요. 아이패드와 폰을 같이 붙여 둘 수 있어요'] },
+      { img: 'c14_pair_local.jpg', legend: ['아이패드·폰 카메라로 찍을 <b>QR</b>', 'QR을 못 찍을 때 직접 칠 <b>주소</b>', '로컬 설치판은 QR을 <b>10분</b> 동안 쓸 수 있어요', '<b>새 QR</b>'], cap: '로컬 설치판의 연결 화면이에요. claude.ai 링크판은 앱 링크가 QR에 담겨 있고, 같은 계정으로 로그인돼 있으면 바로 붙어요.' },
+      { tip: '기기가 붙으면 PC의 연결 창이 저절로 닫히고 “연결됐어요 · iPhone”처럼 떠요. 붙은 기기는 설정의 <b>연결된 기기</b>에서 볼 수 있어요.' },
     ] },
   { id: 'local', group: '시작', title: 'PC에 직접 설치 (로컬)', lead: 'claude.ai 없이 이 PC와 같은 와이파이 기기끼리만 주고받아요. 기록과 파일은 PC 안에만 있어요.',
     blocks: [
-      { steps: ['PC에 <b>Node.js</b>(18 이상)를 설치해요 (nodejs.org)', '<b>github.com/jhsoo0211/clip-handoff</b> 에서 Code → Download ZIP 으로 받아 풀어요', '<b>windows-setup.bat</b>을 두 번 눌러요. 로그인할 때 저절로 켜지고 PC 창이 열려요', '처음 켤 때 <b>Windows 보안 경고</b>가 뜨면 <b>개인 네트워크</b>에 체크하고 허용해요', 'PC 창의 <b>아이패드 연결</b> QR을 아이패드 카메라로 찍어요'] },
-      { tip: '로컬 설치판은 주소가 http라서 아이패드의 <b>클립보드 보내기</b> 버튼 대신 붙여넣기 칸에 길게 눌러 붙여넣어요. 받은 사진은 길게 눌러 복사하거나 저장해요. 글은 복사 버튼이 그대로 돼요.' },
+      { steps: ['PC에 <b>Node.js</b>(18 이상)를 설치해요 (nodejs.org)', '<b>github.com/jhsoo0211/clip-handoff</b> 에서 Code → Download ZIP 으로 받아 풀어요', '<b>windows-setup.bat</b>을 두 번 눌러요. 로그인할 때 저절로 켜지고 PC 창이 열려요', '처음 켤 때 <b>Windows 보안 경고</b>가 뜨면 <b>개인 네트워크</b>에 체크하고 허용해요', 'PC 창의 <b>아이패드·폰 연결</b> QR을 아이패드나 폰 카메라로 찍어요'] },
+      { tip: '로컬 설치판은 주소가 http라서 아이패드·폰에서는 <b>클립보드 보내기</b> 버튼 대신 붙여넣기 칸을 길게 눌러 붙여넣어요. 받은 사진은 길게 눌러 복사하거나 저장해요. 글은 복사 버튼이 그대로 돼요.' },
       { tip: '단축키·받은 것 자동 복사·파일 저장은 claude.ai 판과 똑같이 PC 창이 해요. 창은 작게 줄여 둬도 돼요. 지우려면 windows\\uninstall.ps1 을 실행해요.' },
     ] },
   { id: 'ipad', group: '시작', title: '아이패드 준비', lead: '사파리에서 링크를 열고 홈 화면에 추가해 두면 앱처럼 써요. PC 화면의 QR을 찍으면 더 빨라요.',
@@ -1696,6 +1708,11 @@ const CLIP_SECTIONS = () => [
     blocks: [
       { steps: ['사파리에서 <b>claude.ai</b>에 PC와 같은 계정으로 로그인해요', '클립보드 건네기 링크를 열어요', '주소창 옆 <b>공유</b> 버튼 → <b>홈 화면에 추가</b>를 눌러요', '홈 화면 아이콘으로 열어요. 처음 한 번은 그 안에서 로그인을 다시 해야 할 수 있어요', '오른쪽 위 <b>설정</b>에서 기기 이름을 정해 두면 헷갈리지 않아요'] },
       { tip: '아이패드는 설치형 앱이 없어서 이렇게 링크로 써요. 기록과 설정은 계정에 저장돼서 언제 열어도 이어져요.' },
+    ] },
+  { id: 'phone', group: '시작', title: '폰에서 쓰기 (아이폰·안드로이드)', lead: '폰도 아이패드처럼 링크로 써요. PC와도, 아이패드와도 주고받아요.',
+    blocks: [
+      { steps: ['PC 화면의 <b>아이패드·폰 연결</b> QR을 폰 카메라로 찍어요. 아이폰은 사파리, 안드로이드는 크롬으로 열려요', '복사한 뒤 <b>클립보드 보내기</b>를 눌러요. 아이폰은 뜨는 <b>붙여넣기</b>를, 안드로이드는 처음 한 번 <b>허용</b>을 눌러요', '단추가 안 되면 붙여넣기 칸을 <b>길게 눌러</b> 붙여넣어요. 로컬 설치판(http)은 이 방법만 돼요', '받은 것은 <b>복사</b>를 눌러 폰 클립보드에 넣어요. 사진은 <b>저장</b>을 눌러요', '보내기 칸 아래 <b>받는 기기</b>에서 PC·아이패드·다른 폰 중 하나만 고를 수 있어요'] },
+      { tip: '설정에서 기기 이름을 “내 아이폰”처럼 바꿔 두면 받는 기기를 고를 때 헷갈리지 않아요.' },
     ] },
   { id: 'p2i', group: '쓰는 법', title: 'PC → 아이패드', lead: 'PC에서 복사하고 단축키를 누르면 아이패드에 떠요.',
     tours: [{ id: 'receive', label: '받는 화면 따라 해보기' }],
@@ -1735,24 +1752,25 @@ const CLIP_SECTIONS = () => [
     ] },
   { id: 'trouble', group: '설정·도움', title: '안 될 때', blocks: [
     { h: '안 넘어와요', tip: '두 기기가 <b>같은 계정</b>인지, 위쪽 점이 <b>파란색</b>인지 보세요. 회색·빨간색이면 새로고침해요. 아이패드는 앱을 다시 열면 바로 새로 받아요.' },
-    { h: '아이패드에서 클립보드 보내기를 눌러도 아무 일이 없어요', tip: '뜨는 <b>붙여넣기</b> 단추를 눌러야 해요. 단추가 안 뜨면 붙여넣기 칸을 길게 눌러 붙여넣기를 누르세요.' },
+    { h: '아이패드·폰에서 클립보드 보내기를 눌러도 아무 일이 없어요', tip: '아이패드·아이폰은 뜨는 <b>붙여넣기</b> 단추를, 안드로이드는 <b>허용</b>을 눌러야 해요. 단추가 안 뜨면 붙여넣기 칸을 길게 눌러 붙여넣기를 누르세요.' },
+    { h: '폰이 연결되지 않아요', tip: '폰과 PC가 <b>같은 와이파이</b>인지 보세요(로컬 설치판). 회사·학교 와이파이는 기기끼리 막혀 있을 수 있어요. QR이 오래됐으면 PC 연결 창의 <b>새 QR</b>을 눌러 다시 찍어요.' },
     { h: 'PC 단축키가 안 먹어요', tip: '다른 프로그램이 같은 단축키를 쓰고 있을 수 있어요. 설정에서 단축키를 바꾸세요. 권한을 거절했다면 설정 → <b>권한 관리</b>에서 다시 켜요.' },
     { h: '받은 것이 PC 클립보드에 안 들어가요', tip: '설정에서 <b>받은 것을 바로 클립보드에 넣기</b>가 켜져 있는지 보세요. 쪽지의 <b>복사</b>를 눌러도 돼요.' },
     { h: '저장 공간이 모자라요', tip: '설정의 <b>모든 기록 지우기</b>나 기록에서 큰 파일을 지우세요. 고정한 것은 자동으로 지워지지 않아요.' },
   ] },
 ];
 const CLIP_TOURS = {
-  pair: () => isPad() ? [{ title: 'PC에서 해 보세요', body: '<b>아이패드 연결</b> 버튼은 PC 화면에 있어요. PC에서 이 따라하기를 다시 눌러 보세요' }] : [
-    { sel: '#pairBtn', title: '아이패드 연결', body: '눌러서 QR을 띄워요', wait: () => !!$('#pairScrim'), doIt: () => openPair(), doText: '눌러 주기' },
-    { sel: () => $('.pair .code'), title: '아이패드 카메라로 찍기', body: '아이패드 카메라 앱을 QR에 비추고 노란 링크를 눌러요. 아이패드가 붙으면 이 창은 저절로 닫혀요' },
-    { sel: () => $('#pairUrl'), title: '직접 열 때', body: 'QR을 못 찍으면 이 주소를 아이패드 사파리에 쳐도 돼요', before: () => {} },
+  pair: () => isPad() || (LOCAL && !LOCAL.token) ? [{ title: 'PC에서 해 보세요', body: '<b>아이패드·폰 연결</b> 버튼은 PC 화면에 있어요. PC에서 이 따라하기를 다시 눌러 보세요' }] : [
+    { sel: '#pairBtn', title: '아이패드·폰 연결', body: '눌러서 QR을 띄워요', wait: () => !!$('#pairScrim'), doIt: () => openPair(), doText: '눌러 주기' },
+    { sel: () => $('.pair .code'), title: '카메라로 찍기', body: '아이패드나 폰의 카메라 앱을 QR에 비추고 뜨는 링크를 눌러요. 기기가 붙으면 이 창은 저절로 닫혀요' },
+    { sel: () => $('#pairUrl'), title: '직접 열 때', body: 'QR을 못 찍으면 이 주소를 아이패드·폰 브라우저에 쳐도 돼요', before: () => {} },
   ],
   basics: () => [
     { sel: '#status', title: '연결 상태', body: '파란 점이면 연결된 거예요. 글자는 이 기기 이름이에요' },
-    { sel: '#pairBtn', skip: () => isPad(), title: '아이패드 연결', body: '누르면 QR이 떠요. 아이패드 카메라로 찍으면 바로 붙어요' },
+    { sel: '#pairBtn', skip: () => isPad() || !!(LOCAL && !LOCAL.token), title: '아이패드·폰 연결', body: '누르면 QR이 떠요. 아이패드나 폰 카메라로 찍으면 바로 붙어요' },
     { sel: '#slip', title: '받은 것', body: '다른 기기에서 보낸 것이 여기에 크게 떠요. <b>복사</b>를 한 번 누르면 이 기기 클립보드에 들어가요' },
     { sel: '#compose', title: '붙여넣기 칸', body: isPad() ? '칸을 길게 눌러 <b>붙여넣기</b>를 누르면 바로 보내져요. 직접 써서 보낼 수도 있어요' : '여기에 붙여넣으면 바로 보내져요. 직접 써서 보낼 수도 있어요' },
-    { sel: '#sendClip', title: '클립보드 보내기', body: isPad() ? '복사한 뒤 누르면 iOS가 <b>붙여넣기</b> 단추를 띄워요. 그걸 누르면 보내져요' : S.win?.ready ? '단축키 대신 눌러도 지금 PC 클립보드를 보내요' : '지금 클립보드를 읽어서 보내요' },
+    { sel: '#sendClip', title: '클립보드 보내기', body: isPad() ? (!canReadClip() ? '이 연결(http)에서는 누르면 붙여넣기 칸으로 가요. 칸을 길게 눌러 붙여넣으면 보내져요' : S.plat === 'android' ? '복사한 뒤 누르면 바로 보내져요. 처음 한 번은 <b>허용</b>을 눌러요' : '복사한 뒤 누르면 iOS가 <b>붙여넣기</b> 단추를 띄워요. 그걸 누르면 보내져요') : S.win?.ready ? '단축키 대신 눌러도 지금 PC 클립보드를 보내요' : '지금 클립보드를 읽어서 보내요' },
     { sel: '#pickFiles', title: '사진·파일', body: '사진 보관함이나 파일 앱에서 골라서 보내요' },
     { sel: () => $('#quiet').closest('label'), title: '기록 없이 보내기', body: '켜고 보내면 받은 기기가 꺼낸 뒤 바로 지워져요' },
     { sel: '.hist', title: '기록', body: '줄을 누르면 위쪽에 크게 뜨고, 복사·저장·고정·지우기를 할 수 있어요' },
@@ -1783,7 +1801,7 @@ const CLIP_TOURS = {
   ],
 };
 const GUIDE = GuideKit({
-  title: '클립보드 건네기 사용법', accent: '#2d4fc4', base: 'guide/', videos: {"pc-to-ipad": {"label": "PC → 아이패드", "sub": "복사하고 단축키 한 번", "dur": 11, "sec": "p2i", "secTitle": "PC → 아이패드"}, "ipad-to-pc": {"label": "아이패드 → PC", "sub": "붙여넣으면 PC 클립보드에", "dur": 10, "sec": "i2p", "secTitle": "아이패드 → PC"}, "files": {"label": "큰 파일 보내기", "sub": "조각 전송·여러 파일", "dur": 21, "sec": "files", "secTitle": "사진·파일 보내기"}, "qr-pair": {"label": "QR로 연결", "sub": "카메라로 찍으면 끝", "dur": 10, "sec": "qr", "secTitle": "QR로 아이패드 연결"}}, dims: GUIDE_DIMS,
+  title: '클립보드 건네기 사용법', accent: '#2d4fc4', base: 'guide/', videos: {"pc-to-ipad": {"label": "PC → 아이패드", "sub": "복사하고 단축키 한 번", "dur": 11, "sec": "p2i", "secTitle": "PC → 아이패드"}, "ipad-to-pc": {"label": "아이패드 → PC", "sub": "붙여넣으면 PC 클립보드에", "dur": 10, "sec": "i2p", "secTitle": "아이패드 → PC"}, "files": {"label": "큰 파일 보내기", "sub": "조각 전송·여러 파일", "dur": 22, "sec": "files", "secTitle": "사진·파일 보내기"}, "qr-pair": {"label": "QR로 연결", "sub": "카메라로 찍으면 끝", "dur": 10, "sec": "qr", "secTitle": "QR로 아이패드·폰 연결"}}, dims: GUIDE_DIMS,
   sections: CLIP_SECTIONS, tours: CLIP_TOURS,
   actions: { install: () => installApp() },
 });
